@@ -1,0 +1,24 @@
+# Private business data and outputs (NEVER commit)
+private/
+output/
+*.duckdb
+*.duckdb.wal
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# dbt
+dbt/target/
+dbt/dbt_packages/
+dbt/logs/
+profiles.yml
+
+# Excel / OS temp files
+~$*.xlsx
+*.tmp
+.env
+
+.user.yml

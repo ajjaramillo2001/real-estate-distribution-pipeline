@@ -1,0 +1,7 @@
+openpyxl
+pywin32
+pandas
+duckdb
+dbt-duckdb
+pydantic
+pyyaml

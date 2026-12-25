@@ -1,0 +1,116 @@
+import argparse
+import re
+import shutil
+from pathlib import Path
+import win32com.client as win32
+
+QUARTER_META = {
+    1: ("First Quarter", "1/1/{yy}-3/31/{yy}"),
+    2: ("Second Quarter", "4/1/{yy}-6/30/{yy}"),
+    3: ("Third Quarter", "7/1/{yy}-9/30/{yy}"),
+    4: ("Fourth Quarter", "10/1/{yy}-12/31/{yy}"),
+}
+
+
+def increment_j41_formula(formula: str) -> str:
+    """Increment the J41 denominator by 1 quarter (+3 for *12/x, +9 for *36/x)."""
+    match = re.search(r"\*(\d+)/(\d+)", formula)
+    if not match:
+        return formula
+    numer = int(match.group(1))
+    denom = int(match.group(2))
+    new_denom = denom + (numer // 4)
+    return formula[: match.start()] + f"*{numer}/{new_denom}" + formula[match.end() :]
+
+
+def update_year_range(label: str, new_year: int) -> str:
+    """Update '2007-2026' -> '2007-2027' when rolling into a new year."""
+    match = re.match(r"^(\d{4})-(\d{4})$", str(label).strip())
+    if not match:
+        return label
+    return f"{match.group(1)}-{new_year}"
+
+
+def safe_folder_name(name: str) -> str:
+    """Remove characters Windows forbids in folder names (including trailing dots)."""
+    cleaned = re.sub(r'[<>:"/\\|?*]', "", name).strip().rstrip(".")
+    return cleaned or "Unknown"
+
+
+def roll_forward(prior_path: Path, out_path: Path, quarter: int, year: int, rate: float, pdf_root: Path | None):
+    prior_path = prior_path.resolve()
+    out_path = out_path.resolve()
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(prior_path, out_path)
+
+    q_name, period_template = QUARTER_META[quarter]
+    yy = str(year)[-2:]
+    new_title = f"Account Statement - {q_name} {year}"
+    new_period = period_template.format(yy=yy)
+
+    excel = win32.DispatchEx("Excel.Application")
+    excel.Visible = False
+    excel.DisplayAlerts = False
+    prior_wb = None
+    out_wb = None
+
+    try:
+        # Open prior workbook read-only so Excel resolves external L31 links immediately
+        prior_wb = excel.Workbooks.Open(str(prior_path), UpdateLinks=0, ReadOnly=True)
+        out_wb = excel.Workbooks.Open(str(out_path), UpdateLinks=0, ReadOnly=False)
+
+        for ws in out_wb.Worksheets:
+            sheet_name = ws.Name
+            is_total = sheet_name.strip().upper() == "TOTAL"
+
+            ws.Range("A14").Value = new_title
+            ws.Range("E31").Value = new_period
+
+            f39 = ws.Range("F39").Value
+            if f39:
+                ws.Range("F39").Value = update_year_range(str(f39), year)
+
+            j41_formula = str(ws.Range("J41").Formula)
+            if j41_formula.startswith("="):
+                ws.Range("J41").Formula = increment_j41_formula(j41_formula)
+
+            if not is_total:
+                ws.Range("H31").Formula = f"=+A31*{rate}*1/4"
+                escaped_sheet = sheet_name.replace("'", "''")
+                ws.Range("L31").Formula = f"='[{prior_path.name}]{escaped_sheet}'!$L$31+H31"
+
+        excel.CalculateFull()
+        out_wb.Save()
+        print(f"Saved rolled-forward workbook: {out_path}")
+
+        if pdf_root:
+            pdf_root = pdf_root.resolve()
+            exported = 0
+            for ws in out_wb.Worksheets:
+                if ws.Name.strip().upper() == "TOTAL":
+                    continue
+                investor_dir = pdf_root / safe_folder_name(ws.Name) / str(year)
+                investor_dir.mkdir(parents=True, exist_ok=True)
+                pdf_file = investor_dir / f"{out_path.stem} - {safe_folder_name(ws.Name)}.pdf"
+                ws.ExportAsFixedFormat(0, str(pdf_file))
+                exported += 1
+            print(f"Exported {exported} investor PDFs to: {pdf_root}")
+    finally:
+        if out_wb is not None:
+            out_wb.Close(SaveChanges=False)
+        if prior_wb is not None:
+            prior_wb.Close(SaveChanges=False)
+        excel.Quit()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Roll forward an distributions statement workbook by one quarter.")
+    parser.add_argument("--prior", required=True, type=Path, help="Path to prior-quarter .xls file")
+    parser.add_argument("--out", required=True, type=Path, help="Output path for rolled-forward .xls file")
+    parser.add_argument("--quarter", required=True, type=int, choices=[1, 2, 3, 4])
+    parser.add_argument("--year", required=True, type=int)
+    parser.add_argument("--rate", required=True, type=float, help="Annual distribution rate, e.g. 0.26")
+    parser.add_argument("--export-pdfs", type=Path, default=None, help="Optional root folder for investor PDFs")
+    args = parser.parse_args()
+
+    roll_forward(args.prior, args.out, args.quarter, args.year, args.rate, args.export_pdfs)
