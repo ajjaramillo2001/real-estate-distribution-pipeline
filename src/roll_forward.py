@@ -53,7 +53,7 @@ def safe_folder_name(name: str) -> str:
 def roll_forward(prior_path: Path, out_path: Path, quarter: int, year: int, rate: float, pdf_root: Path | None, todate_path: Path | None = None):
     prior_path = prior_path.resolve()
     out_path = out_path.resolve()
-    # To-Date links to the prior file unless a separate source is given (WP refinance)
+    # To-Date links to the prior file unless a separate source is given (e.g. a refinance statement)
     link_path = todate_path.resolve() if todate_path else prior_path
     out_path.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(prior_path, out_path)
@@ -115,7 +115,7 @@ def roll_forward(prior_path: Path, out_path: Path, quarter: int, year: int, rate
                 # Q2-Q4: rates never change mid-year, so keep each investor's existing Cash Distribution formula
                 escaped_sheet = sheet_name.replace("'", "''")
                 if link_wb is not None:
-                    # Prior To-Date comes from a different workbook (e.g. WP refinance); use that tab's own data row
+                    # Prior To-Date comes from a different workbook (e.g. a refinance statement); use that tab's own data row
                     if sheet_name not in link_tabs:
                         raise ValueError(f"Tab '{sheet_name}' not found in {link_path.name}")
                     link_positions = locate_rows(link_wb.Worksheets(sheet_name))
@@ -125,7 +125,7 @@ def roll_forward(prior_path: Path, out_path: Path, quarter: int, year: int, rate
                 else:
                     link_row = data_row
                 ws.Range(f"L{data_row}").Formula = f"='[{link_path.name}]{escaped_sheet}'!$L${link_row}+H{data_row}"
-                
+
         excel.CalculateFull()
         out_wb.Save()
         print(f"Saved rolled-forward workbook: {out_path}")
@@ -156,7 +156,7 @@ def roll_forward(prior_path: Path, out_path: Path, quarter: int, year: int, rate
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Roll forward an distributions statement workbook by one quarter.")
+    parser = argparse.ArgumentParser(description="Roll forward a statement workbook by one quarter.")
     parser.add_argument("--prior", required=True, type=Path, help="Path to prior-quarter .xls file")
     parser.add_argument("--out", required=True, type=Path, help="Output path for rolled-forward .xls file")
     parser.add_argument("--quarter", required=True, type=int, choices=[1, 2, 3, 4])
