@@ -50,9 +50,11 @@ def safe_folder_name(name: str) -> str:
     return cleaned or "Unknown"
 
 
-def roll_forward(prior_path: Path, out_path: Path, quarter: int, year: int, rate: float, pdf_root: Path | None):
+def roll_forward(prior_path: Path, out_path: Path, quarter: int, year: int, rate: float, pdf_root: Path | None, todate_path: Path | None = None):
     prior_path = prior_path.resolve()
     out_path = out_path.resolve()
+    # To-Date links to the prior file unless a separate source is given (WP refinance)
+    link_path = todate_path.resolve() if todate_path else prior_path
     out_path.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(prior_path, out_path)
 
@@ -66,11 +68,16 @@ def roll_forward(prior_path: Path, out_path: Path, quarter: int, year: int, rate
     excel.DisplayAlerts = False
     prior_wb = None
     out_wb = None
+    link_wb = None
 
     try:
         # Open prior workbook read-only so Excel resolves external L31 links immediately
         prior_wb = excel.Workbooks.Open(str(prior_path), UpdateLinks=0, ReadOnly=True)
         out_wb = excel.Workbooks.Open(str(out_path), UpdateLinks=0, ReadOnly=False)
+        # Optional: open the To-Date source workbook too (read-only) so its links resolve
+        if todate_path:
+            link_wb = excel.Workbooks.Open(str(link_path), UpdateLinks=0, ReadOnly=True)
+            link_tabs = {sheet.Name for sheet in link_wb.Worksheets}
 
         for ws in out_wb.Worksheets:
             # -1 is Excel's constant for a visible worksheet (skip hidden tabs; they're copied as-is)
@@ -107,8 +114,18 @@ def roll_forward(prior_path: Path, out_path: Path, quarter: int, year: int, rate
                     raise NotImplementedError("Q1 roll-forward needs per-investor rate increases (not built yet)")
                 # Q2-Q4: rates never change mid-year, so keep each investor's existing Cash Distribution formula
                 escaped_sheet = sheet_name.replace("'", "''")
-                ws.Range(f"L{data_row}").Formula = f"='[{prior_path.name}]{escaped_sheet}'!$L${data_row}+H{data_row}"
-
+                if link_wb is not None:
+                    # Prior To-Date comes from a different workbook (e.g. WP refinance); use that tab's own data row
+                    if sheet_name not in link_tabs:
+                        raise ValueError(f"Tab '{sheet_name}' not found in {link_path.name}")
+                    link_positions = locate_rows(link_wb.Worksheets(sheet_name))
+                    if link_positions is None:
+                        raise ValueError(f"CASH/SUMMARY anchor missing on tab '{sheet_name}' in {link_path.name}")
+                    link_row = link_positions["data_row"]
+                else:
+                    link_row = data_row
+                ws.Range(f"L{data_row}").Formula = f"='[{link_path.name}]{escaped_sheet}'!$L${link_row}+H{data_row}"
+                
         excel.CalculateFull()
         out_wb.Save()
         print(f"Saved rolled-forward workbook: {out_path}")
@@ -131,6 +148,8 @@ def roll_forward(prior_path: Path, out_path: Path, quarter: int, year: int, rate
     finally:
         if out_wb is not None:
             out_wb.Close(SaveChanges=False)
+        if link_wb is not None:
+            link_wb.Close(SaveChanges=False)
         if prior_wb is not None:
             prior_wb.Close(SaveChanges=False)
         excel.Quit()
@@ -144,6 +163,7 @@ if __name__ == "__main__":
     parser.add_argument("--year", required=True, type=int)
     parser.add_argument("--rate", required=True, type=float, help="Annual distribution rate, e.g. 0.26")
     parser.add_argument("--export-pdfs", type=Path, default=None, help="Optional root folder for investor PDFs")
+    parser.add_argument("--todate-from", type=Path, default=None, help="Optional workbook to link prior To-Date from (e.g. a refinance statement)")
     args = parser.parse_args()
 
-    roll_forward(args.prior, args.out, args.quarter, args.year, args.rate, args.export_pdfs)
+    roll_forward(args.prior, args.out, args.quarter, args.year, args.rate, args.export_pdfs, args.todate_from)
