@@ -3,6 +3,11 @@ import re
 import shutil
 from pathlib import Path
 import win32com.client as win32
+from layout import locate_rows
+
+# -------- Constants and Metadata --------
+# Summary tab names to skip (some entities use Totals)
+TOTAL_TAB_NAMES = {"TOTAL", "TOTALS"}
 
 QUARTER_META = {
     1: ("First Quarter", "1/1/{yy}-3/31/{yy}"),
@@ -24,11 +29,19 @@ def increment_j41_formula(formula: str) -> str:
 
 
 def update_year_range(label: str, new_year: int) -> str:
-    """Update '2007-2026' -> '2007-2027' when rolling into a new year."""
-    match = re.match(r"^(\d{4})-(\d{4})$", str(label).strip())
+    """Year range runs start year -> current year: '2007-2026' -> '2007-2027', '2026' -> '2026-2027'."""
+    # Match a start year, optionally followed by "-YYYY" (the end year, which we replace anyway)
+    match = re.match(r"^(\d{4})(\s*-\s*\d{4})?$", str(label).strip())
+    # Not a year range we recognize, so leave it alone
     if not match:
         return label
-    return f"{match.group(1)}-{new_year}"
+    # Pull out the start year as a number
+    start_year = int(match.group(1))
+    # Same year as the statement (e.g. investment started this year), so a single year is correct
+    if start_year == new_year:
+        return str(new_year)
+    # Otherwise build "start-current"
+    return f"{start_year}-{new_year}"
 
 
 def safe_folder_name(name: str) -> str:
@@ -60,24 +73,41 @@ def roll_forward(prior_path: Path, out_path: Path, quarter: int, year: int, rate
         out_wb = excel.Workbooks.Open(str(out_path), UpdateLinks=0, ReadOnly=False)
 
         for ws in out_wb.Worksheets:
+            # -1 is Excel's constant for a visible worksheet (skip hidden tabs; they're copied as-is)
+            if ws.Visible != -1:
+                continue
             sheet_name = ws.Name
-            is_total = sheet_name.strip().upper() == "TOTAL"
+            is_total = sheet_name.strip().upper() in TOTAL_TAB_NAMES
+
+            # Find this tab's key rows; stop everything if an anchor is missing (never guess)
+            positions = locate_rows(ws)
+            if positions is None:
+                raise ValueError(f"CASH/SUMMARY anchor missing on tab '{sheet_name}' in {prior_path.name}")
+            # Pull out the rows this script writes to
+            data_row = positions["data_row"]
+            range_row = positions["range_row"]
+            avg_row = positions["avg_row"]
 
             ws.Range("A14").Value = new_title
-            ws.Range("E31").Value = new_period
+            ws.Range(f"E{data_row}").Value = new_period
 
-            f39 = ws.Range("F39").Value
-            if f39:
-                ws.Range("F39").Value = update_year_range(str(f39), year)
+            # Year range: Value2 gives the raw value; a plain year like 2026 comes back as 2026.0
+            year_raw = ws.Range(f"F{range_row}").Value2
+            if year_raw:
+                year_text = str(int(year_raw)) if isinstance(year_raw, float) else str(year_raw)
+                ws.Range(f"F{range_row}").Value = update_year_range(year_text, year)
 
-            j41_formula = str(ws.Range("J41").Formula)
+            j41_formula = str(ws.Range(f"J{avg_row}").Formula)
             if j41_formula.startswith("="):
-                ws.Range("J41").Formula = increment_j41_formula(j41_formula)
+                ws.Range(f"J{avg_row}").Formula = increment_j41_formula(j41_formula)
 
             if not is_total:
-                ws.Range("H31").Formula = f"=+A31*{rate}*1/4"
+                # Q1: rates change, but per-investor increases aren't built yet, so stop instead of guessing
+                if quarter == 1:
+                    raise NotImplementedError("Q1 roll-forward needs per-investor rate increases (not built yet)")
+                # Q2-Q4: rates never change mid-year, so keep each investor's existing Cash Distribution formula
                 escaped_sheet = sheet_name.replace("'", "''")
-                ws.Range("L31").Formula = f"='[{prior_path.name}]{escaped_sheet}'!$L$31+H31"
+                ws.Range(f"L{data_row}").Formula = f"='[{prior_path.name}]{escaped_sheet}'!$L${data_row}+H{data_row}"
 
         excel.CalculateFull()
         out_wb.Save()
@@ -87,7 +117,10 @@ def roll_forward(prior_path: Path, out_path: Path, quarter: int, year: int, rate
             pdf_root = pdf_root.resolve()
             exported = 0
             for ws in out_wb.Worksheets:
-                if ws.Name.strip().upper() == "TOTAL":
+                # -1 is Excel's constant for a visible worksheet (skip hidden tabs; they're copied as-is)
+                if ws.Visible != -1:
+                    continue
+                if ws.Name.strip().upper() in TOTAL_TAB_NAMES:
                     continue
                 investor_dir = pdf_root / safe_folder_name(ws.Name) / str(year)
                 investor_dir.mkdir(parents=True, exist_ok=True)
