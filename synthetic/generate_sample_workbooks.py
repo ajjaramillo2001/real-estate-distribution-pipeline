@@ -5,7 +5,7 @@ from openpyxl import Workbook
 
 ENTITIES = [
     {
-        "filename": "OR - Account Statement 12-26.xlsx",
+        "filename": "OR - Account Statement 9-26.xlsx",
         "entity_name": "Oakridge MHC, LLC",
         "start_date": date(2016, 1, 1),
         "year_range": "2016-2026",
@@ -20,7 +20,7 @@ ENTITIES = [
         ],
     },
     {
-        "filename": "CC - Account Statement 12-26.xlsx",
+        "filename": "CC - Account Statement 9-26.xlsx",
         "entity_name": "Cedar Creek MHC, LLC",
         "start_date": date(2018, 5, 10),
         "year_range": "2018-2026",
@@ -47,11 +47,12 @@ SAMPLE_EMAILS = [
 
 
 def populate_sheet(ws, entity: dict, partner_name: str, orig_inv, pct, cash_formula, to_date_val):
-    ws["A14"] = "Account Statement - Fourth Quarter 2026"
+    ws["A14"] = "Account Statement - Third Quarter 2026"
     ws["F17"] = "Entity:"
     ws["G17"] = entity["entity_name"]
     ws["F18"] = "Partner:"
     ws["G18"] = partner_name
+    ws["A26"] = "CASH"                 # top anchor that layout.locate_rows searches for
 
     ws["A28"] = "Original Investment"
     ws["C28"] = "Partner Percentage"
@@ -62,10 +63,11 @@ def populate_sheet(ws, entity: dict, partner_name: str, orig_inv, pct, cash_form
 
     ws["A31"] = orig_inv
     ws["C31"] = pct
-    ws["E31"] = "10/1/26-12/31/26"
+    ws["E31"] = "7/1/26-9/30/26"
     ws["H31"] = cash_formula
     ws["J31"] = "=H31/A31*4"
     ws["L31"] = to_date_val
+    ws["A35"] = "SUMMARY"              # bottom anchor that layout.locate_rows searches for
 
     ws["F38"] = entity["start_date"]
     ws["F39"] = entity["year_range"]

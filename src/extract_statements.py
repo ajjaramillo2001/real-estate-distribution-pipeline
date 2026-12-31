@@ -136,5 +136,6 @@ def extract_folder(input_dir: Path, db_path: Path) -> None:
 
 
 if __name__ == "__main__":
-    folder = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("private")
-    extract_folder(folder, Path("distributions.duckdb"))
+    folder = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("private")                        # which folder to read
+    db_path = Path(sys.argv[2]) if len(sys.argv) > 2 else Path("distributions.duckdb")          # which database to write
+    extract_folder(folder, db_path)
