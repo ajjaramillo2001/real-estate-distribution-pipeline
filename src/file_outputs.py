@@ -3,11 +3,13 @@ import argparse
 import shutil
 from pathlib import Path
 
+from config import load_config
 from create_drafts import REVIEW_CSV, group_pdfs, load_tab_folders   # reuse, don't rewrite
 
 # ===== paths and constants =====
-MANAGEMENT = Path(r"Z:\Management")
-INVESTORS = Path(r"P:\INVESTORS\Investor Distributions")
+CFG = load_config()                                # reads private\config.json
+MANAGEMENT = Path(CFG["management_dir"])
+INVESTORS = Path(CFG["investors_dir"])
 BACKUP = Path("output") / "z_backup"
 
 

@@ -1,0 +1,5 @@
+{
+  "management_dir": "X:\\Path\\To\\Entity\\Folders",
+  "investors_dir": "Y:\\Path\\To\\Investor\\Folders",
+  "share": "\\\\server-name\\share-name"
+}

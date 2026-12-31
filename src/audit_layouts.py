@@ -4,9 +4,10 @@ import re
 from pathlib import Path
 import win32com.client as win32
 from layout import locate_rows
+from config import load_config
 
 #  ---------- Paths & Constants ---------- 
-BASE_DIR = Path(r"Z:\Management")
+BASE_DIR = Path(load_config()["management_dir"])
 OUT_CSV = Path("output/layout_audit.csv")
 
 # Matches all 3 filename styles found: "Account Statement", "Account Stmnt", "Acct. Stmnt."
